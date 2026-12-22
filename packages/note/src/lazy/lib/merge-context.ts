@@ -1,6 +1,6 @@
 import { parseHtml, nodesToString } from "#/src/lib/dom";
 import { random } from "#/src/lib/es";
-import type { AnkiNote } from "#/src/lib/types";
+import { type AnkiNote, ankiFieldsSkeleton } from "#/src/lib/types";
 
 export type ContextField = {
   noteId?: number;
@@ -228,4 +228,73 @@ export function removeAnkiInternalFields(fields: Record<string, unknown>): Recor
         key !== "__IS_ROOT__",
     ),
   );
+}
+
+/** Splits a field into elements with `data-group-id`, wrapping ungrouped content with the given note id */
+function splitGroups(html: string, noteId: number) {
+  const doc = parseHtml(html);
+  const withGroup: Element[] = [];
+  const span = document.createElement("span");
+  span.dataset.groupId = noteId.toString();
+
+  for (const node of Array.from(doc.body.childNodes)) {
+    if (node instanceof Element && node.hasAttribute("data-group-id")) withGroup.push(node);
+    else span.append(node);
+  }
+
+  if (span.innerHTML.trim()) withGroup.push(span);
+  return withGroup;
+}
+
+/** Merges the custom fields listed in `names`, reporting missing target fields, ignored names and duplicates */
+export function mergeAdditionalFields(
+  target: AnkiNote | undefined,
+  source: AnkiNote | undefined,
+  names: string[] = [],
+) {
+  const fields: Record<string, string> = {};
+  const readable: Record<string, string> = {};
+  const missing: string[] = [];
+  const ignored: string[] = [];
+  let hasDuplicates = false;
+
+  if (!target || !source) return { fields, readable, missing, ignored, hasDuplicates };
+
+  const targetFields: Record<string, { value: string } | undefined> = target.fields;
+  const sourceFields: Record<string, { value: string } | undefined> = source.fields;
+
+  for (const name of new Set(names)) {
+    const targetField = targetFields[name];
+    const sourceField = sourceFields[name];
+    if (name in ankiFieldsSkeleton || (!targetField && !sourceField)) {
+      ignored.push(name);
+      continue;
+    }
+
+    const targetValue = targetField?.value ?? "";
+    const sourceValue = sourceField?.value ?? "";
+    if (!targetValue.trim() && !sourceValue.trim()) continue;
+    if (!targetField) {
+      missing.push(name);
+      continue;
+    }
+
+    const groups = [
+      ...splitGroups(targetValue, target.noteId),
+      ...splitGroups(sourceValue, source.noteId),
+    ].sort((a, b) => {
+      const aId = Number(a.getAttribute("data-group-id"));
+      const bId = Number(b.getAttribute("data-group-id"));
+      return bId - aId;
+    });
+    const ids = groups.map((el) => el.getAttribute("data-group-id"));
+
+    fields[name] = nodesToString(groups);
+    readable[name] = groups
+      .map((el, i) => `${ids[i]}: ${el.getAttribute("src") ?? el.innerHTML}`)
+      .join("\n");
+    if (new Set(ids).size !== ids.length) hasDuplicates = true;
+  }
+
+  return { fields, readable, missing, ignored, hasDuplicates };
 }
