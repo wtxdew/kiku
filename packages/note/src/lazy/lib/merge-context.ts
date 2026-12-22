@@ -1,6 +1,6 @@
 import { parseHtml, nodesToString } from "#/src/lib/dom";
 import { random } from "#/src/lib/es";
-import type { AnkiNote } from "#/src/lib/types";
+import { type AnkiNote, ankiFieldsSkeleton } from "#/src/lib/types";
 
 export type ContextField = {
   noteId?: number;
@@ -228,4 +228,63 @@ export function removeAnkiInternalFields(fields: Record<string, unknown>): Recor
         key !== "__IS_ROOT__",
     ),
   );
+}
+
+type MergeNote = { noteId: number; fields: Record<string, { value: string }> };
+
+function additionalGroups(html: string, noteId: number) {
+  const { body } = parseHtml(html);
+  const groups: Element[] = [];
+  const raw = body.ownerDocument.createElement("span");
+  raw.dataset.groupId = String(noteId);
+  for (const node of Array.from(body.childNodes)) {
+    if (node instanceof Element && node.hasAttribute("data-group-id")) groups.push(node);
+    else raw.append(node);
+  }
+  if (raw.innerHTML.trim()) groups.push(raw);
+  return groups;
+}
+
+/** Merge only plugin-selected fields. Untouched target fields stay in the original payload. */
+export function mergeAdditionalFields(
+  target: MergeNote | undefined,
+  source: MergeNote | undefined,
+  names: readonly string[] = [],
+) {
+  const missing: string[] = [];
+  const entries: [string, string][] = [];
+  const previews: { name: string; content: string }[] = [];
+  let hasDuplicates = false;
+
+  if (target && source) {
+    const selected = removeAnkiInternalFields(
+      Object.fromEntries(names.map((name) => [name, true])),
+    );
+    for (const name of Object.keys(selected)) {
+      if (Object.hasOwn(ankiFieldsSkeleton, name) || !Object.hasOwn(source.fields, name)) continue;
+      const value = source.fields[name]?.value;
+      if (!value?.trim()) continue;
+      if (!Object.hasOwn(target.fields, name)) {
+        missing.push(name);
+        continue;
+      }
+
+      const groups = [
+        ...additionalGroups(target.fields[name]?.value ?? "", target.noteId),
+        ...additionalGroups(value, source.noteId),
+      ].sort(
+        (a, b) => Number(b.getAttribute("data-group-id")) - Number(a.getAttribute("data-group-id")),
+      );
+
+      const ids = groups.map((group) => group.getAttribute("data-group-id"));
+      if (new Set(ids).size !== ids.length) hasDuplicates = true;
+      entries.push([name, nodesToString(groups)]);
+      const content = groups
+        .map((group, i) => `${ids[i]}: ${group.getAttribute("src") ?? group.innerHTML}`)
+        .join("\n");
+      previews.push({ name, content });
+    }
+  }
+
+  return { fields: Object.fromEntries(entries), missing, previews, hasDuplicates };
 }

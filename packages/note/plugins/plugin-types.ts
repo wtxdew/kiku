@@ -131,6 +131,14 @@ export type Ctx = {
  */
 export type KikuPlugin = {
   /**
+   * Extra Anki fields to include in manual Merge Context, e.g. ["PreviousSentence"].
+   * Existing top-level data-group-id elements retain their IDs. Other content is
+   * grouped by note ID. Built-in fields keep their normal behavior.
+   * The plugin is responsible for displaying these fields on the card.
+   */
+  additionalMergeFields?: readonly string[];
+
+  /**
    * Customizes the External Links section on the back of the card.
    * This is typically used to add links to custom dictionary sites.
    */

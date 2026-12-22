@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   type ContextField,
+  mergeAdditionalFields,
   mergeContext,
   normalizeFields,
   parseMergedIntoReadable,
@@ -310,5 +311,54 @@ describe("removeAnkiInternalFields", () => {
 
   it("handles empty object", () => {
     expect(removeAnkiInternalFields({})).toEqual({});
+  });
+});
+
+describe("mergeAdditionalFields", () => {
+  const note = (noteId: number, value: string) => ({
+    noteId,
+    fields: { Context: { value }, Expression: { value }, Tags: { value } },
+  });
+
+  it("requires opt-in and never overrides built-in fields", () => {
+    const target = note(1, "old");
+    const source = note(2, "new");
+    expect(mergeAdditionalFields(target, source).fields).toEqual({});
+    const result = mergeAdditionalFields(target, source, ["Expression", "Tags", "Unknown"]);
+    expect(result.fields).toEqual({});
+    expect(result.missing).toEqual([]);
+  });
+
+  it("preserves grouped images and assigns raw HTML to its own note", () => {
+    const target = note(1, '<img data-group-id="3" src="a.png">');
+    const source = note(2, "<b>new</b> line");
+    const result = mergeAdditionalFields(target, source, ["Context", "Context"]);
+    expect(result.fields.Context).toBe(
+      '<img data-group-id="3" src="a.png"><span data-group-id="2"><b>new</b> line</span>',
+    );
+    expect(result.previews).toEqual([{ name: "Context", content: "3: a.png\n2: <b>new</b> line" }]);
+    expect(result.hasDuplicates).toBe(false);
+  });
+
+  it("does not create placeholder groups for empty values", () => {
+    const empty = note(1, "");
+    const source = note(2, "[sound:clip.mp3]");
+    expect(mergeAdditionalFields(source, empty, ["Context"]).fields).toEqual({});
+    expect(mergeAdditionalFields(empty, source, ["Context"]).fields.Context).toBe(
+      '<span data-group-id="2">[sound:clip.mp3]</span>',
+    );
+  });
+
+  it("reports missing destination fields only when there is content to transfer", () => {
+    const target = { noteId: 1, fields: {} };
+    expect(mergeAdditionalFields(target, note(2, "text"), ["Context"]).missing).toEqual(["Context"]);
+    expect(mergeAdditionalFields(target, note(2, ""), ["Context"]).missing).toEqual([]);
+  });
+
+  it("flags duplicate IDs without dropping either value", () => {
+    const source = note(2, '<span data-group-id="1">old</span>');
+    const result = mergeAdditionalFields(note(1, "new"), source, ["Context"]);
+    expect(result.hasDuplicates).toBe(true);
+    expect(extractGroupIds(result.fields.Context!)).toEqual(["1", "1"]);
   });
 });

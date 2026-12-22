@@ -4,6 +4,7 @@ import {
   createResource,
   createSignal,
   ErrorBoundary,
+  For,
   Match,
   onMount,
   Show,
@@ -25,6 +26,7 @@ import { useGeneralContext } from "#/src/contexts/GeneralContext";
 import { ArrowLeftIcon, GitPullRequestArrow, RefreshCwIcon } from "./Icons";
 import {
   filterTags,
+  mergeAdditionalFields,
   mergeContext,
   parseMergedIntoReadable,
   removeAnkiInternalFields,
@@ -167,9 +169,18 @@ function $Dialog(props: {
     }
   });
 
+  const $$additional = createMemo(() => {
+    const names = $general.plugin?.additionalMergeFields;
+    return $mergeDirection() === "toRoot"
+      ? mergeAdditionalFields($$rootNote(), $$currentNote(), names)
+      : mergeAdditionalFields($$currentNote(), $$rootNote(), names);
+  });
+
   const $$mergedReadable = createMemo(() => parseMergedIntoReadable($$merged()));
-  const $$hasDuplicates = createMemo(() =>
-    Object.values($$mergedReadable().duplicates).some((item) => Boolean(item.length)),
+  const $$hasDuplicates = createMemo(
+    () =>
+      $$additional().hasDuplicates ||
+      Object.values($$mergedReadable().duplicates).some((item) => Boolean(item.length)),
   );
 
   const $$mergedAnkiFields = createMemo(() => {
@@ -191,6 +202,7 @@ function $Dialog(props: {
       ...ankiFieldsSkeleton,
       ...targetFields,
       ...$$merged(),
+      ...$$additional().fields,
       Tags: tags.join(" "),
     };
   });
@@ -231,13 +243,8 @@ function $Dialog(props: {
   const onMergeClick = async () => {
     const dialogRef = $dialogRef();
     const payload = $$updateNoteFieldsPayload();
+    if (!payload || $$additional().missing.length) return;
     await AnkiConnect.invoke("updateNote", payload)
-      .catch((e) => {
-        logger.error("[MergeContext] updateNote failed:", e);
-        $general.toast.error(
-          `Failed to update note fields: ${e instanceof Error ? e.message : ""}`,
-        );
-      })
       .then(() => {
         $general.toast.success(`Note ${payload?.note.id} has been updated!`);
         if (dialogRef) dialogRef.close();
@@ -260,6 +267,12 @@ function $Dialog(props: {
               });
           }, 500);
         }
+      })
+      .catch((e) => {
+        logger.error("[MergeContext] updateNote failed:", e);
+        $general.toast.error(
+          `Failed to update note fields: ${e instanceof Error ? e.message : ""}`,
+        );
       });
   };
 
@@ -330,6 +343,11 @@ function $Dialog(props: {
               </div>
             </Show>
 
+            <Show when={$$additional().missing.length > 0}>
+              <div class="text-error">
+                Cannot merge. Missing target fields: {$$additional().missing.join(", ")}
+              </div>
+            </Show>
             <Show when={$$hasDuplicates()}>
               <div role="alert" class="alert alert-warning">
                 Some fields have duplicates data-group-id
@@ -349,6 +367,9 @@ function $Dialog(props: {
               <FieldPreview title="SentenceAudio" content={$$mergedReadable().SentenceAudio} />
               <FieldPreview title="MiscInfo" content={$$mergedReadable().MiscInfo} />
               <FieldPreview title="Picture" content={$$mergedReadable().Picture} />
+              <For each={$$additional().previews}>
+                {(field) => <FieldPreview title={field.name} content={field.content} />}
+              </For>
               <FieldPreview
                 title="AnkiConnect Payload Preview"
                 content={JSON.stringify($$updateNoteFieldsPayload(), null, 2)}
@@ -402,7 +423,7 @@ function $Dialog(props: {
             </button>
             <button
               class="btn"
-              disabled={!$config.preferAnkiConnect}
+              disabled={!$config.preferAnkiConnect || $$additional().missing.length > 0}
               classList={{
                 "btn-primary": !$deleteRootNote(),
                 "btn-error": $deleteRootNote(),
