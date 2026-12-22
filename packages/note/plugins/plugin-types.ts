@@ -260,6 +260,12 @@ export type KikuPlugin = {
    * Return true to keep the image, false to exclude it.
    */
   glossaryImagesFilter?: (img: HTMLImageElement) => boolean;
+
+  /**
+   * Includes custom Anki fields in Merge Context, e.g. ["ExtraInfo"].
+   * Built-in fields and fields that don't exist on either note are ignored.
+   */
+  additionalMergeFields?: string[];
 };
 
 export type { Accessor, Component, SetStoreFunction };

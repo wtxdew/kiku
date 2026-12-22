@@ -4,6 +4,7 @@ import {
   createResource,
   createSignal,
   ErrorBoundary,
+  For,
   Match,
   onMount,
   Show,
@@ -25,6 +26,7 @@ import { useGeneralContext } from "#/src/contexts/GeneralContext";
 import { ArrowLeftIcon, GitPullRequestArrow, RefreshCwIcon } from "./Icons";
 import {
   filterTags,
+  mergeAdditionalFields,
   mergeContext,
   parseMergedIntoReadable,
   removeAnkiInternalFields,
@@ -167,9 +169,20 @@ function $Dialog(props: {
     }
   });
 
+  const $$mergedAdditional = createMemo(() => {
+    const names = $general.plugin?.additionalMergeFields;
+    if ($mergeDirection() === "toRoot") {
+      return mergeAdditionalFields($$rootNote(), $$currentNote(), names);
+    } else {
+      return mergeAdditionalFields($$currentNote(), $$rootNote(), names);
+    }
+  });
+
   const $$mergedReadable = createMemo(() => parseMergedIntoReadable($$merged()));
-  const $$hasDuplicates = createMemo(() =>
-    Object.values($$mergedReadable().duplicates).some((item) => Boolean(item.length)),
+  const $$hasDuplicates = createMemo(
+    () =>
+      $$mergedAdditional().hasDuplicates ||
+      Object.values($$mergedReadable().duplicates).some((item) => Boolean(item.length)),
   );
 
   const $$mergedAnkiFields = createMemo(() => {
@@ -191,6 +204,7 @@ function $Dialog(props: {
       ...ankiFieldsSkeleton,
       ...targetFields,
       ...$$merged(),
+      ...$$mergedAdditional().fields,
       Tags: tags.join(" "),
     };
   });
@@ -231,6 +245,7 @@ function $Dialog(props: {
   const onMergeClick = async () => {
     const dialogRef = $dialogRef();
     const payload = $$updateNoteFieldsPayload();
+    if (!payload || $$mergedAdditional().missing.length) return;
     await AnkiConnect.invoke("updateNote", payload)
       .catch((e) => {
         logger.error("[MergeContext] updateNote failed:", e);
@@ -267,6 +282,11 @@ function $Dialog(props: {
     if ($mergeDirection() === "toRoot") {
       $setDeleteRootNote(false);
     }
+  });
+
+  createEffect(() => {
+    const ignored = $$mergedAdditional().ignored;
+    if (ignored.length) logger.warn("[MergeContext] ignored additionalMergeFields:", ignored);
   });
 
   return (
@@ -330,6 +350,11 @@ function $Dialog(props: {
               </div>
             </Show>
 
+            <Show when={$$mergedAdditional().missing.length > 0}>
+              <div role="alert" class="alert alert-warning">
+                Target note is missing some fields: {$$mergedAdditional().missing.join(", ")}
+              </div>
+            </Show>
             <Show when={$$hasDuplicates()}>
               <div role="alert" class="alert alert-warning">
                 Some fields have duplicates data-group-id
@@ -349,6 +374,9 @@ function $Dialog(props: {
               <FieldPreview title="SentenceAudio" content={$$mergedReadable().SentenceAudio} />
               <FieldPreview title="MiscInfo" content={$$mergedReadable().MiscInfo} />
               <FieldPreview title="Picture" content={$$mergedReadable().Picture} />
+              <For each={Object.entries($$mergedAdditional().readable)}>
+                {([name, content]) => <FieldPreview title={name} content={content} />}
+              </For>
               <FieldPreview
                 title="AnkiConnect Payload Preview"
                 content={JSON.stringify($$updateNoteFieldsPayload(), null, 2)}
@@ -402,7 +430,7 @@ function $Dialog(props: {
             </button>
             <button
               class="btn"
-              disabled={!$config.preferAnkiConnect}
+              disabled={!$config.preferAnkiConnect || $$mergedAdditional().missing.length > 0}
               classList={{
                 "btn-primary": !$deleteRootNote(),
                 "btn-error": $deleteRootNote(),
