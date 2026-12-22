@@ -232,12 +232,6 @@ function $Dialog(props: {
     const dialogRef = $dialogRef();
     const payload = $$updateNoteFieldsPayload();
     await AnkiConnect.invoke("updateNote", payload)
-      .catch((e) => {
-        logger.error("[MergeContext] updateNote failed:", e);
-        $general.toast.error(
-          `Failed to update note fields: ${e instanceof Error ? e.message : ""}`,
-        );
-      })
       .then(() => {
         $general.toast.success(`Note ${payload?.note.id} has been updated!`);
         if (dialogRef) dialogRef.close();
@@ -260,6 +254,12 @@ function $Dialog(props: {
               });
           }, 500);
         }
+      })
+      .catch((e) => {
+        logger.error("[MergeContext] updateNote failed:", e);
+        $general.toast.error(
+          `Failed to update note fields: ${e instanceof Error ? e.message : ""}`,
+        );
       });
   };
 
