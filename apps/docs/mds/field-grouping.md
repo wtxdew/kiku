@@ -127,3 +127,22 @@ The button is available on the top left corner when you visit nested notes.
 - If either note has empty **SentenceFurigana**, the target note's **SentenceFurigana** will be updated as empty.
 - Some special tags like `leech`, `marked`, `potential_leech` will not be added to the target note.
 - "Delete Root Note" option will be available when the root note is less than 1 day old. This option will delete the root note after merging.
+
+### Merge Custom Fields
+
+Custom fields are not merged by default. To include them, list the field names in `_kiku_plugin.js`:
+
+::: code-group
+
+```js [_kiku_plugin.js]
+export const plugin = {
+  additionalMergeFields: ["ExtraInfo"],
+};
+```
+
+:::
+
+- Field names are case-sensitive. Kiku's built-in fields are ignored.
+- Ungrouped content from both notes will be grouped with their own NoteID as the `data-group-id`.
+- Merging is disabled if the target note doesn't have the field, so the content is not lost.
+- Kiku doesn't display custom fields by itself, see [Display Extra Fields](./display-extra-fields). The plugin is also responsible for showing only the content of the selected group.
